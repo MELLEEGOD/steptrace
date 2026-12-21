@@ -62,7 +62,8 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
       update({ text: next.join('\n'), source: sourceMode, presetId: null });
       setMode('typed');
       setNotice('Review the scanned steps and correct any transcription errors.');
-    } catch {
+    } catch (error) {
+      console.warn('StepTrace local OCR:', error);
       setNotice('Local OCR is unavailable. Use the photo as a reference and enter the steps manually.');
     } finally {
       setOcrLoading(false);

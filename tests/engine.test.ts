@@ -17,7 +17,7 @@ test('all canonical presets stop at step two and yield a safe question', () => {
     const template = templateHint(result);
     assert.ok(safeQuestion(template.hintQuestion, result.protectedValues), preset.id);
     assert.deepEqual(parseModelHint(JSON.stringify(template), result), template);
-    for (const hintQuestion of ['Is x = 8?', 'Is the answer eight?', 'Try this? Is it right?', 'What term?\n',
+    for (const hintQuestion of ['Is x = 8?', 'Is the answer eight?', 'Could it be seventeen?', 'Try this? Is it right?', 'What term?\n',
       'a'.repeat(220) + '?']) {
       assert.equal(parseModelHint(JSON.stringify({ ...template, hintQuestion }), result), null);
     }

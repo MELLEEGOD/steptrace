@@ -117,7 +117,7 @@ export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, n
         {camera === 'ready' && <Button variant="primary" onClick={capture} disabled={busy}><Camera size={17} />Take snapshot</Button>}
         {cameraError && <p role="alert" className="notice">{cameraError}</p>}
       </div>}
-      {photo && mode !== 'typed' && <img className="photo-preview" src={photo} alt="Derivation photo kept on this device" />}
+      {photo && <img className="photo-preview" src={photo} alt="Derivation photo kept on this device" />}
       {ocrLoading && <div className="ocr-status" role="status"><ScanLine size={17} />Reading locally{progress > 0 ? ` · downloading ${progress}%` : '…'}</div>}
       {notice && <p role="status" className="notice"><TriangleAlert size={17} />{notice}</p>}
     </section>

@@ -68,7 +68,10 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
       if (!vision) {
         const processor = await AutoProcessor.from_pretrained(ocrRepository, { progress_callback: progress });
         const model = await AutoModelForImageTextToText.from_pretrained(ocrRepository, {
-          ...await precision(data.tier), progress_callback: progress,
+          ...await precision(data.tier),
+          // GLM-OCR ships one external weight file per quantized ONNX graph.
+          use_external_data_format: true,
+          progress_callback: progress,
         });
         vision = { processor, model };
       }

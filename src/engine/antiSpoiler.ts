@@ -8,6 +8,7 @@ export function safeQuestion(question: string, protectedValues: string[]): boole
   if (question !== question.trim() || question.length > 220 || !/^[^?\n\r=<>!。！？]+\?$/.test(question)) return false;
   // Model hints describe a rule in words. Digits and spelled-out answers are both excluded.
   if (/\p{N}|[\\`$+*/^≤≥≠]|\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|third|quarter|negative|positive|infinity|equals?|plus|minus|squared|cubed|answer\s+is)\b/iu.test(question)) return false;
+  if (/\b(?:[a-z]+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|[a-z]+illion)\b/i.test(question)) return false;
   const candidate = normalized(question);
   return protectedValues.every(value => {
     const token = normalized(value);
