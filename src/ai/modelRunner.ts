@@ -80,11 +80,10 @@ export async function getHint(failure: Failure, model: ModelId, tier: DeviceTier
     busy = true;
     try {
       // Request a conceptual question using only the verified rule and known-good template.
-      const { hintQuestion, ...metadata } = templateHint(failure);
-      const prompt = 'Return only JSON with exactly these values for the first three fields: ' +
-        JSON.stringify(metadata) + '. Add a hintQuestion field. Rephrase this guiding question in plain words: ' +
-        hintQuestion + ' Return a single question under 220 characters. No digits, formulas, or answers.';
-      const output = await workerCall(worker, { action: 'hint', prompt }, 4500);
+      const prompt = 'Rewrite hintQuestion in this JSON object. Keep all other fields exactly. ' +
+        'Return only the JSON, with one question under 220 characters. No digits, formulas, or answers in the question. ' +
+        JSON.stringify(templateHint(failure));
+      const output = await workerCall(worker, { action: 'hint', prompt }, 20000);
       const hint = parseModelHint(output, failure);
       if (hint) return { hint, hintSource: 'model' as const, runtimeStatus };
     } catch {

@@ -2,7 +2,9 @@ import { models, ocrRepository } from './modelCatalog';
 import type { DeviceTier, ModelId } from '../types/steptrace';
 
 type Transformers = typeof import('@huggingface/transformers');
-type Generator = Awaited<ReturnType<Transformers['pipeline']>>;
+type Generator = Awaited<ReturnType<Transformers['pipeline']>> & ((
+  messages: { role: 'user'; content: string }[], options: { max_new_tokens: number; do_sample: false; return_full_text: false },
+) => Promise<{ generated_text: string }[]>);
 type VisionModel = Awaited<ReturnType<Transformers['AutoModelForImageTextToText']['from_pretrained']>>;
 type Processor = Awaited<ReturnType<Transformers['AutoProcessor']['from_pretrained']>>;
 type Request =
@@ -47,17 +49,19 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
         const { pipeline } = await library();
         generator = await pipeline('text-generation', models[data.id].repository, {
           ...await precision(data.tier), progress_callback: progress,
+        }) as Generator;
+        // Compile the first inference while the drawer still reports loading.
+        await generator([{ role: 'user', content: 'Say ready.' }], {
+          max_new_tokens: 1, do_sample: false, return_full_text: false,
         });
         modelKey = data.id + data.tier;
       }
     } else if (data.action === 'hint') {
       if (!generator) throw new Error('No hint model loaded.');
-      const generate = generator as unknown as (
-        messages: { role: 'user'; content: string }[], options: object,
-      ) => Promise<{ generated_text: string }[]>;
-      const [result] = await generate([{ role: 'user', content: data.prompt }], {
-        max_new_tokens: 140, do_sample: false, return_full_text: false, repetition_penalty: 1.05,
+      const output = await generator([{ role: 'user', content: data.prompt }], {
+        max_new_tokens: 100, do_sample: false, return_full_text: false,
       });
+      const [result] = output as { generated_text: string }[];
       text = typeof result?.generated_text === 'string' ? result.generated_text : '';
     } else {
       const { AutoProcessor, AutoModelForImageTextToText, RawImage, Tensor } = await library();
