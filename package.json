@@ -1,0 +1,36 @@
+{
+  "name": "steptrace",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/build-offline.mjs",
+    "preview": "vite preview",
+    "test": "tsx --test tests/engine.test.ts",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-steptrace \"node --test tests/firestore.test.mjs\""
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.0.0",
+    "@radix-ui/react-dialog": "^1.1.15",
+    "firebase": "^12.6.0",
+    "katex": "^0.16.27",
+    "lucide-react": "^0.562.0",
+    "mathjs": "^15.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "@tailwindcss/vite": "^4.1.18",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.2",
+    "firebase-tools": "^15.0.0",
+    "tailwindcss": "^4.1.18",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0"
+  }
+}

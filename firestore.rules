@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function roleIs(role) {
+      return signedIn() && request.auth.token.role == role;
+    }
+
+    function sameOrg(data) {
+      return data.orgId == request.auth.token.orgId;
+    }
+
+    function validAttempt(data, id) {
+      let fields = ['studentId', 'orgId', 'classId', 'createdAt', 'inputMode', 'presetId',
+        'stepCount', 'errorType', 'stepIndex', 'deviceTier', 'modelId', 'hintSource', 'runtimeStatus', 'durationMs'];
+      let failures = ['sign_error', 'algebra', 'chain_rule', 'probability', 'domain_error', 'other'];
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+        && data.studentId == request.auth.uid
+        && id.size() == request.auth.uid.size() + 37
+        && id.split('_').size() >= 2
+        && id == request.auth.uid + '_' + id.split('_')[id.split('_').size() - 1]
+        && id.matches('.*_[0-9a-f-]{36}')
+        && sameOrg(data) && validId(data.orgId)
+        && data.classId == request.auth.token.classId && validId(data.classId)
+        && data.createdAt is int && data.createdAt > 0
+        && data.createdAt <= request.time.toMillis() + 300000
+        && data.inputMode in ['typed', 'upload', 'camera', 'preset']
+        && ((data.inputMode == 'preset' && data.presetId in failures) || (data.inputMode != 'preset' && data.presetId == null))
+        && data.stepCount is int && data.stepCount >= 2 && data.stepCount <= 40
+        && ((data.errorType == 'valid' && data.stepIndex == null && data.hintSource == 'none')
+          || (data.errorType in failures && data.stepIndex is int && data.stepIndex >= 2
+              && data.stepIndex <= data.stepCount && data.hintSource in ['template', 'model']))
+        && data.deviceTier in ['high', 'constrained']
+        && data.modelId in ['lfm25', 'lfmMath']
+        && data.runtimeStatus in ['idle', 'loading', 'ready', 'unavailable']
+        && (data.hintSource != 'model' || data.runtimeStatus == 'ready')
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 60000;
+    }
+
+    function validId(value) {
+      return value is string && value.size() > 0 && value.size() <= 128;
+    }
+
+    match /attempts/{id} {
+      allow create: if roleIs('student') && validAttempt(request.resource.data, id);
+      allow get, list: if (roleIs('admin') && sameOrg(resource.data))
+        || (roleIs('teacher') && sameOrg(resource.data) && resource.data.classId in request.auth.token.classIds);
+    }
+  }
+}
