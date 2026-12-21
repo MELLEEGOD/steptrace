@@ -4,7 +4,7 @@ import { presets } from '../src/data/presets';
 import { templateHint } from '../src/data/hintTemplates';
 import { seedAttempts } from '../src/data/seedAttempts';
 import { parseModelHint, safeQuestion } from '../src/engine/antiSpoiler';
-import { readSteps } from '../src/engine/mathInput';
+import { readScannedSteps, readSteps } from '../src/engine/mathInput';
 import { verifySteps } from '../src/engine/verifier';
 import { aggregateAttempts } from '../src/services/aggregator';
 
@@ -46,6 +46,13 @@ test('custom operations, LaTeX, and unsupported transitions', () => {
   const steps = readSteps(String.raw`\begin{aligned} \frac{x+4}{4}&=3\\x+4&=12\\x&=8\end{aligned}`);
   assert.equal(steps.length, 3);
   assert.equal(verifySteps(steps).errorType, 'valid');
+});
+
+test('GLM-OCR array formatting yields editable math rows', () => {
+  const text = String.raw`\begin{array}{l} 2 (x - 3) = 1 0\\2 x - 3 = 1 0\\2 x = 1 3\end{array}`;
+  const steps = readScannedSteps(text);
+  assert.deepEqual(steps, ['2 (x - 3) = 10', '2 x - 3 = 10', '2 x = 13']);
+  assert.equal(verifySteps(steps).errorType, 'sign_error');
 });
 
 test('demo dataset and local aggregation under one second for 500 records', () => {

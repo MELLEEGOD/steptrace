@@ -43,7 +43,8 @@ export function mathInput(input: string): string {
 }
 
 export function readSteps(input: string): string[] {
-  return input.replace(/\\(?:begin|end)\{(?:aligned\*?|align\*?|gather\*?|gathered|equation\*?|split)\}/g, '')
+  return input.replace(/\\begin\{array\}\{[^{}]*\}|\\end\{array\}|\\hline\b/g, '')
+    .replace(/\\(?:begin|end)\{(?:aligned\*?|align\*?|gather\*?|gathered|equation\*?|split)\}/g, '')
     .replace(/\\\\(?:\[[^\]]*\])?/g, '\n')
     .split(/\r?\n/)
     .map(line => line.trim()
@@ -51,4 +52,14 @@ export function readSteps(input: string): string[] {
       .replace(/^(?:\$\$?|\\[([])\s*|\s*(?:\$\$?|\\[)\]])$/g, '')
       .replace(/&(?==)/g, '').trim())
     .filter(line => line && !/^```/.test(line));
+}
+
+export function readScannedSteps(input: string): string[] {
+  const steps = readSteps(input).map(line => line.replace(/(\d)[ \t]+(?=\d)/g, '$1'))
+    .filter(line => /[=+*/^0-9\\]/.test(line)).slice(0, 40);
+  return steps.map((line, index) => {
+    if (!line.startsWith('=') || !index) return line;
+    const lhs = steps.slice(0, index).reverse().find(step => step.includes('=') && !step.startsWith('='))?.split('=')[0];
+    return lhs ? lhs + line : line;
+  });
 }
