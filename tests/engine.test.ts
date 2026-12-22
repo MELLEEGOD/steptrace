@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { getHint } from '../src/ai/modelRunner';
 import { StepDiffView } from '../src/components/StepDiffView';
 import { presets } from '../src/data/presets';
 import { templateHint } from '../src/data/hintTemplates';
@@ -52,7 +53,7 @@ test('custom operations, LaTeX, and unsupported transitions', () => {
   assert.equal(verifySteps(steps).errorType, 'valid');
 });
 
-test('log derivation keeps steps unlocked through the algebra break at step nine', () => {
+test('log derivation gets a targeted cancellation hint for the algebra break at step nine', async () => {
   const steps = readSteps(String.raw`2^x = 4x
 \ln 2^x = \ln 4x
 x \ln 2 = \ln 4x
@@ -73,13 +74,39 @@ x = 4`);
   const result = verifySteps(steps);
   assert.equal(result.errorType, 'algebra');
   assert.equal(result.stepIndex, 9);
+  if (result.errorType !== 'algebra') throw new Error('Expected an algebra failure');
+  const { hint, hintSource, runtimeStatus } = await getHint(result, 'lfmMath', 'constrained');
+  assert.equal(hintSource, 'template');
+  assert.equal(runtimeStatus, 'idle');
+  assert.match(hint.hintQuestion, /\(x - 2\) is outside the logarithm of 2/);
+  assert.match(hint.hintQuestion, /exponent.*cancel the logarithms/);
+  assert.doesNotMatch(hint.hintQuestion, /keep the equation balanced/);
   const html = renderToStaticMarkup(createElement(StepDiffView, {
-    steps, result, hint: null, hintSource: 'none', busy: false, checking: false, onEdit() {}, onDebug() {},
+    steps, result, hint, hintSource, busy: false, checking: false, onEdit() {}, onDebug() {},
   }));
+  assert.match(html, /TARGETED RULE/);
+  assert.doesNotMatch(html, /RULE TEMPLATE/);
   const statuses = Array.from(html.matchAll(/class="step-row step-(\w+)"/g), match => match[1]);
   assert.deepEqual(statuses, [...Array(8).fill('valid'), 'failed', ...Array(3).fill('locked')]);
   assert.equal(verifySteps([...steps.slice(0, 8), '2^(x - 2) = x']).stepIndex, null);
   assert.equal(verifySteps(['ln(2(x - 2)) = ln x', steps[8]]).stepIndex, null);
+});
+
+test('incorrect power rewrites get a log power hint in either direction', () => {
+  for (const steps of [
+    ['3 * log(2) = x', 'log(2 * 3) = x'],
+    [String.raw`\log(2^3) = x`, String.raw`2 \log(3) = x`],
+  ]) {
+    const result = verifySteps(steps);
+    assert.equal(result.errorType, 'algebra');
+    assert.ok('conceptTag' in result);
+    assert.equal(result.conceptTag, 'log-power');
+    assert.match(templateHint(result).hintQuestion, /logarithm power rule/);
+  }
+  assert.equal(verifySteps(['3 * log(2) = x', 'log(2^3) = x']).errorType, 'valid');
+  const unrelated = verifySteps(['3 * log(2) = x', 'log(2^3) = x + 1']);
+  assert.ok('conceptTag' in unrelated);
+  assert.equal(unrelated.conceptTag, 'equivalence');
 });
 
 test('a log domain warning stays visible while verification continues', () => {

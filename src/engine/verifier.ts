@@ -1,5 +1,5 @@
 import { derivative, isConstantNode, isFunctionNode, isOperatorNode, isParenthesisNode, isSymbolNode, parse, rationalize, simplify, type MathNode } from 'mathjs';
-import type { DomainWarning, FailureType, VerificationResult } from '../types/steptrace';
+import type { DomainWarning, FailureType, LogRule, VerificationResult } from '../types/steptrace';
 import { mathInput } from './mathInput';
 
 const functions = new Set(['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'log', 'log10', 'sqrt', 'abs', 'exp']);
@@ -150,6 +150,47 @@ function sameExpression(a: MathNode, b: MathNode) {
   return numberAt(difference(a, b)) === 0;
 }
 
+function productFactors(node: MathNode): MathNode[] {
+  const part = unwrap(node);
+  return isOperatorNode(part) && part.fn === 'multiply' ? part.args.flatMap(productFactors) : [node];
+}
+
+function logProduct(node: MathNode) {
+  const factors = productFactors(node);
+  if (factors.length < 2) return;
+  const index = factors.findIndex(part => logName(part));
+  if (index < 0) return;
+  const call = unwrap(factors[index]);
+  const outside = factors.filter((_, i) => i !== index);
+  if (isFunctionNode(call) && outside.every(factor => !factor.filter(part => !!logName(part)).length)) {
+    return { call, factor: outside.map(part => part.toString()).join(' * '), argument: call.args[0].toString() };
+  }
+}
+
+function powerOfLog(node: MathNode) {
+  const part = unwrap(node);
+  return isOperatorNode(part) && part.fn === 'pow' ? logName(part.args[0]) : undefined;
+}
+
+function logRuleFor(previous: MathNode, current: MathNode): LogRule | undefined {
+  const before = logProduct(previous);
+  if (before) {
+    const { call, factor, argument } = before;
+    if (sameExpression(parse('(' + argument + ') * (' + factor + ')'), current)) {
+      return { concept: 'log-cancellation', factor, argument, factorOn: 'previous' };
+    }
+    if ((logName(current) ?? powerOfLog(current)) === call.fn.name &&
+      !sameExpression(logForm(previous), logForm(current))) {
+      return { concept: 'log-power', factor, argument, factorOn: 'previous' };
+    }
+  }
+  const after = logProduct(current);
+  if (after && (logName(previous) ?? powerOfLog(previous)) === after.call.fn.name &&
+    !sameExpression(logForm(previous), logForm(current))) {
+    return { concept: 'log-power', factor: after.factor, argument: after.argument, factorOn: 'current' };
+  }
+}
+
 function equality(line: string) {
   const parts = equation.exec(line);
   if (!parts) throw new Error('Expected an equation');
@@ -184,8 +225,9 @@ function scalarMultiple(a: MathNode, b: MathNode): boolean {
 const functionLine = /^([a-zA-Z]\w*)('?)\(\s*([^()]+)\s*\)\s*=\s*(.+)$/;
 const probabilityTerm = /P\s*\(\s*([A-Z][A-Za-z0-9]*)\s*(?:\|\s*([A-Z][A-Za-z0-9]*)\s*)?\)/g;
 const probabilityKey = (a: string, b?: string) => 'prob' + a.length + a + (b ?? '');
-type Decision = { type: FailureType; concept: string; expected?: string } | null;
+type Decision = { type: FailureType; concept: string; expected?: string; logRule?: LogRule } | null;
 const broken = (type: FailureType, concept: string, expected?: string): Decision => ({ type, concept, expected });
+const brokenLog = (logRule: LogRule): Decision => ({ type: 'algebra', concept: logRule.concept, logRule });
 
 function probability(previous: string, current: string): Decision {
   const scope: Record<string, number> = {};
@@ -263,7 +305,9 @@ function compare(previous: string, current: string, earlier: string[]): Decision
   if (!previous.includes('=') && !current.includes('=')) {
     const parts = [checkedParse(previous), checkedParse(current)] as const;
     if (parts.some(node => domain(node).undefinedConstant)) return broken('domain_error', 'function-domain');
-    return sameExpression(...parts) ? null : broken('algebra', 'equivalence', parts[0].toString());
+    if (sameExpression(...parts)) return null;
+    const rule = logRuleFor(...parts);
+    return rule ? brokenLog(rule) : broken('algebra', 'equivalence', parts[0].toString());
   }
 
   if (!previous.includes('=') || !current.includes('=')) return broken('other', 'justify-transition');
@@ -287,6 +331,9 @@ function compare(previous: string, current: string, earlier: string[]): Decision
   if (sameExpression(left, right) || scalarMultiple(left, right)) {
     return domainKey(before) === domainKey(after) ? null : broken('domain_error', 'function-domain');
   }
+
+  const rule = logRuleFor(before[0], after[0]) ?? logRuleFor(before[1], after[1]);
+  if (rule) return brokenLog(rule);
 
   const beforeValue = numberAt(before[1]);
   const afterValue = numberAt(after[1]);
@@ -321,6 +368,7 @@ export function verifySteps(steps: string[]): VerificationResult {
       return {
         errorType: result.type, stepIndex: index + 1, conceptTag: result.concept,
         protectedValues: [rhs, result.expected ?? ''].filter(Boolean),
+        ...(result.logRule && { logRule: result.logRule }),
         warnings,
       };
     }

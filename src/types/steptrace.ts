@@ -15,7 +15,20 @@ export const errorLabels: Record<ErrorType, string> = {
   other: 'Other / unsupported', valid: 'Valid',
 };
 
-export type Failure = { errorType: FailureType; stepIndex: number; conceptTag: string; protectedValues: string[] };
+export type LogRule = {
+  concept: 'log-cancellation' | 'log-power';
+  factor: string;
+  argument: string;
+  factorOn: 'previous' | 'current';
+};
+
+export type Failure = {
+  errorType: FailureType;
+  stepIndex: number;
+  conceptTag: string;
+  protectedValues: string[];
+  logRule?: LogRule;
+};
 export type DomainWarning = Failure & { errorType: 'domain_error' };
 export type VerificationResult = ({ errorType: 'valid'; stepIndex: null } | Failure) & { warnings: DomainWarning[] };
 

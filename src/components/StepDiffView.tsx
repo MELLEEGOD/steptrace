@@ -14,6 +14,7 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
   const broken = result?.stepIndex;
   const warnings = new Set(result?.warnings.map(warning => warning.stepIndex));
   const validInput = steps.length >= 2 && steps.length <= 40 && steps.every(step => step.length <= 300);
+  const targetedHint = hint?.conceptTag === 'log-cancellation' || hint?.conceptTag === 'log-power';
 
   function startEdit(index: number) {
     setDraft(steps[index]);
@@ -71,7 +72,8 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
       </div>}
       {(broken || warnings.size > 0) && <div className="hint-card" role="status">
         <span className="hint-icon"><Lightbulb size={19} /></span>
-        <div><h3>Socratic hint <span>{hintSource === 'model' ? 'ON-DEVICE MODEL' : hint ? 'RULE TEMPLATE' : 'ON DEVICE'}</span></h3>
+        <div><h3>Socratic hint {hint && <span>{hintSource === 'model' ? 'ON-DEVICE MODEL' :
+          targetedHint ? 'TARGETED RULE' : 'RULE TEMPLATE'}</span>}</h3>
           <p>{hint?.hintQuestion ?? 'Preparing a guiding question…'}</p></div>
       </div>}
       {steps.length > 0 && !validInput && <p className="notice">Enter 2–40 steps with at most 300 characters per line.</p>}

@@ -9,6 +9,20 @@ const questions: Record<FailureType, string> = {
   other: 'Which rule justifies this transition, and can you write it as a smaller step?',
 };
 
-export function templateHint({ errorType, stepIndex, conceptTag }: Failure): Hint {
-  return { errorType, stepIndex, conceptTag, hintQuestion: questions[errorType] };
+export function targetedRule({ logRule, stepIndex }: Failure) {
+  if (!logRule) return;
+  const { factor, argument, factorOn, concept } = logRule;
+  const step = factorOn === 'previous' ? stepIndex - 1 : stepIndex;
+  return {
+    context: `In step ${step}, ${factor} is outside the logarithm of ${argument}.`,
+    question: concept === 'log-cancellation'
+      ? 'How could you move that factor into the logarithm as an exponent before trying to cancel the logarithms?'
+      : 'How does the logarithm power rule connect the outside factor to an exponent on the argument?',
+  };
+}
+
+export function templateHint(failure: Failure, rule = targetedRule(failure)): Hint {
+  const { errorType, stepIndex, conceptTag } = failure;
+  const hintQuestion = rule ? rule.context + ' ' + rule.question : questions[errorType];
+  return { errorType, stepIndex, conceptTag, hintQuestion };
 }
