@@ -5,29 +5,58 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getHint } from '../src/ai/modelRunner';
 import { StepDiffView } from '../src/components/StepDiffView';
 import { presets } from '../src/data/presets';
-import { templateHint } from '../src/data/hintTemplates';
 import { seedAttempts } from '../src/data/seedAttempts';
 import { parseModelHint, safeQuestion } from '../src/engine/antiSpoiler';
 import { readScannedSteps, readSteps } from '../src/engine/mathInput';
+import { buildStepHint } from '../src/engine/stepHint';
 import { verifySteps } from '../src/engine/verifier';
 import { aggregateAttempts } from '../src/services/aggregator';
 
-test('all canonical presets stop at step two and yield a safe question', () => {
+test('all canonical presets stop at step two and yield a safe, step-specific hint offline', async () => {
+  const evidence = {
+    sign_error: /2 multiplies \(x - 3\).*2x - 3/,
+    algebra: /divides by 4.*x \+ 1/,
+    chain_rule: /argument of sin.*3x\^2/,
+    probability: /finding P\(A\|B\)/,
+    domain_error: /arcsin\(x\).*x = 1\.5/,
+  };
   for (const preset of presets) {
     const verification = verifySteps(preset.steps);
     const result = preset.id === 'domain_error' ? verification.warnings[0] : verification;
     assert.equal(result.errorType, preset.id);
     assert.equal(result.stepIndex, 2);
-    if (result.errorType === 'valid') continue;
-    const template = templateHint(result);
-    assert.ok(safeQuestion(template.hintQuestion, result.protectedValues), preset.id);
-    assert.deepEqual(parseModelHint(JSON.stringify(template), result), template);
+    assert.ok(result.errorType !== 'valid' && result.errorType !== 'other');
+    const { hint, hintSource } = await getHint(result, preset.steps, 'lfmMath', 'constrained');
+    assert.equal(hintSource, 'targeted');
+    assert.match(hint.hintQuestion, evidence[result.errorType]);
+    const { question } = buildStepHint(result, preset.steps);
+    const refinement = { ...hint, hintQuestion: question };
+    assert.ok(safeQuestion(question, result.protectedValues), preset.id);
+    assert.deepEqual(parseModelHint(JSON.stringify(refinement), result), refinement);
     for (const hintQuestion of ['Is x = 8?', 'Is the answer eight?', 'Could it be seventeen?', 'Try this? Is it right?', 'What term?\n',
       'a'.repeat(220) + '?']) {
-      assert.equal(parseModelHint(JSON.stringify({ ...template, hintQuestion }), result), null);
+      assert.equal(parseModelHint(JSON.stringify({ ...refinement, hintQuestion }), result), null);
     }
-    assert.equal(parseModelHint(JSON.stringify({ ...template, stepIndex: 3 }), result), null);
-    assert.equal(parseModelHint(JSON.stringify({ ...template, extra: 'no' }), result), null);
+    assert.equal(parseModelHint(JSON.stringify({ ...refinement, stepIndex: 3 }), result), null);
+    assert.equal(parseModelHint(JSON.stringify({ ...refinement, extra: 'no' }), result), null);
+  }
+});
+
+test('custom failures get guidance about the exact transition without using later steps', async () => {
+  for (const { steps, evidence, question } of [
+    { steps: ['3(x + 7) = 12', '3x + 7 = 12'], evidence: /3 multiplies \(x \+ 7\).*3x \+ 7/, question: /each term/ },
+    { steps: ['x^2 = 4', 'x = 2'], evidence: /contains x \^ 2.*shows x/, question: /undoes that power/ },
+    { steps: ['x + 2 = 9', 'x + 2 = 8'], evidence: /has 9.*has 8/, question: /operation/ },
+    { steps: ['x = 2', 'x = random()', 'later = 314159'], evidence: /has 2.*has random\(\)/, question: /own line/ },
+    { steps: ['2(x - 3) = 10', '2x - 6 = 11'], evidence: /10.*11/, question: /operation/ },
+  ]) {
+    const result = verifySteps(steps);
+    assert.ok(result.errorType !== 'valid');
+    const { hint, hintSource } = await getHint(result, steps, 'lfmMath', 'constrained');
+    assert.equal(hintSource, 'targeted');
+    assert.match(hint.hintQuestion, evidence);
+    assert.match(hint.hintQuestion, question);
+    assert.doesNotMatch(hint.hintQuestion, /314159/);
   }
 });
 
@@ -75,8 +104,8 @@ x = 4`);
   assert.equal(result.errorType, 'algebra');
   assert.equal(result.stepIndex, 9);
   if (result.errorType !== 'algebra') throw new Error('Expected an algebra failure');
-  const { hint, hintSource, runtimeStatus } = await getHint(result, 'lfmMath', 'constrained');
-  assert.equal(hintSource, 'template');
+  const { hint, hintSource, runtimeStatus } = await getHint(result, steps, 'lfmMath', 'constrained');
+  assert.equal(hintSource, 'targeted');
   assert.equal(runtimeStatus, 'idle');
   assert.match(hint.hintQuestion, /\(x - 2\) is outside the logarithm of 2/);
   assert.match(hint.hintQuestion, /exponent.*cancel the logarithms/);
@@ -84,7 +113,7 @@ x = 4`);
   const html = renderToStaticMarkup(createElement(StepDiffView, {
     steps, result, hint, hintSource, busy: false, checking: false, onEdit() {}, onDebug() {},
   }));
-  assert.match(html, /TARGETED RULE/);
+  assert.match(html, /STEP-SPECIFIC/);
   assert.doesNotMatch(html, /RULE TEMPLATE/);
   const statuses = Array.from(html.matchAll(/class="step-row step-(\w+)"/g), match => match[1]);
   assert.deepEqual(statuses, [...Array(8).fill('valid'), 'failed', ...Array(3).fill('locked')]);
@@ -101,7 +130,7 @@ test('incorrect power rewrites get a log power hint in either direction', () => 
     assert.equal(result.errorType, 'algebra');
     assert.ok('conceptTag' in result);
     assert.equal(result.conceptTag, 'log-power');
-    assert.match(templateHint(result).hintQuestion, /logarithm power rule/);
+    assert.match(buildStepHint(result, steps).question, /logarithm power rule/);
   }
   assert.equal(verifySteps(['3 * log(2) = x', 'log(2^3) = x']).errorType, 'valid');
   const unrelated = verifySteps(['3 * log(2) = x', 'log(2^3) = x + 1']);

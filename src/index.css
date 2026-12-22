@@ -137,6 +137,7 @@ svg { flex: 0 0 auto; }
 .hint-card h3 { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; color: #ffd090; font-size: .92rem; font-weight: 680; }
 .hint-card h3 span { color: #d4a778; font: 600 .68rem ui-monospace, monospace; letter-spacing: .045em; }
 .hint-card p, .success-banner p { margin-top: .21rem; font-size: .94rem; line-height: 1.42; }
+.hint-card p { overflow-wrap: anywhere; }
 .success-banner { color: var(--mint); background: #102520; border-color: #2b614d; }
 .empty-trace { min-height: 275px; display: grid; align-content: center; justify-items: center; gap: .55rem; color: var(--muted); }
 .trace-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .72rem; padding: 15px 20px; border-top: 1px solid var(--border); }

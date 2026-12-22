@@ -1,6 +1,6 @@
 import type { DeviceTier, Failure, ModelId, RuntimeStatus } from '../types/steptrace';
 import { parseModelHint } from '../engine/antiSpoiler';
-import { targetedRule, templateHint } from '../data/hintTemplates';
+import { buildStepHint } from '../engine/stepHint';
 
 type Progress = (percentage: number, file?: string) => void;
 let sequence = 0;
@@ -74,23 +74,23 @@ export const hintRuntime = {
   },
 };
 
-export async function getHint(failure: Failure, model: ModelId, tier: DeviceTier) {
-  const rule = targetedRule(failure);
-  const template = templateHint(failure, rule);
+export async function getHint(failure: Failure, steps: readonly string[], model: ModelId, tier: DeviceTier) {
+  const { context, question, topic } = buildStepHint(failure, steps);
+  const { errorType, stepIndex, conceptTag } = failure;
+  const hint = { errorType, stepIndex, conceptTag, hintQuestion: question };
   const runtimeStatus = hintRuntime.state(model, tier);
   if (runtimeStatus === 'ready' && worker && !busy) {
     busy = true;
     try {
-      // Request a conceptual question using only the verified rule and known-good template.
+      // Refine the question without sending the student's expressions to the model.
       const prompt = 'Rewrite hintQuestion in this JSON object. Keep all other fields exactly. ' +
         'Keep the same mathematical rule. Return only the JSON, with one question under 220 characters. ' +
         'No digits, formulas, or answers in the question. ' +
-        JSON.stringify({ ...template, hintQuestion: rule?.question ?? template.hintQuestion });
+        JSON.stringify(hint);
       const output = await workerCall(worker, { action: 'hint', prompt }, 20000);
-      const hint = parseModelHint(output, failure);
-      if (hint && (!rule || matchesLogRule(hint.hintQuestion, failure.conceptTag))) {
-        if (rule) hint.hintQuestion = rule.context + ' ' + hint.hintQuestion;
-        return { hint, hintSource: 'model' as const, runtimeStatus };
+      const refined = parseModelHint(output, failure);
+      if (refined && topic.test(refined.hintQuestion)) {
+        return { hint: { ...refined, hintQuestion: context + ' ' + refined.hintQuestion }, hintSource: 'model' as const, runtimeStatus };
       }
     } catch {
       worker.terminate();
@@ -101,10 +101,9 @@ export async function getHint(failure: Failure, model: ModelId, tier: DeviceTier
       busy = false;
     }
   }
-  return { hint: template, hintSource: 'template' as const, runtimeStatus: hintRuntime.state(model, tier) };
-}
-
-function matchesLogRule(question: string, concept: string) {
-  return /\b(?:ln|logs?|logarithms?)\b/i.test(question) && /\b(?:exponents?|powers?)\b/i.test(question) &&
-    (concept !== 'log-cancellation' || /\bcancel\w*\b/i.test(question));
+  return {
+    hint: { ...hint, hintQuestion: context + ' ' + question },
+    hintSource: 'targeted' as const,
+    runtimeStatus: hintRuntime.state(model, tier),
+  };
 }

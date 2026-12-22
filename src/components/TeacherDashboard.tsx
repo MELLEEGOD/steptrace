@@ -143,7 +143,7 @@ export function TeacherDashboard({ view, profile }: { view: 'teacher' | 'admin';
           <Metric icon={<Activity size={17} />} label="Runtime ready" value={summary.ready} />
           <Metric icon={<CircleAlert size={17} />} label="Runtime unavailable" value={summary.unavailable} />
         </div>
-        <div className="table-scroll"><table><thead><tr><th>Variant</th><th>Attempts</th><th>Model hints</th><th>Template hints</th><th>Unavailable</th><th>Mean latency</th></tr></thead>
+        <div className="table-scroll"><table><thead><tr><th>Variant</th><th>Attempts</th><th>Model hints</th><th>Rule-based hints</th><th>Unavailable</th><th>Mean latency</th></tr></thead>
           <tbody>{(Object.keys(models) as ModelId[]).map(id => {
             const stats = summary.variants[id];
             return <tr key={id}><th scope="row">{models[id].variant} · {models[id].label}</th><td>{stats.attempts}</td>

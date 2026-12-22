@@ -5,7 +5,7 @@ export type DeviceTier = 'high' | 'constrained';
 export type ModelId = 'lfm25' | 'lfmMath';
 export type ModelChoice = 'auto' | ModelId;
 export type InputMode = 'typed' | 'upload' | 'camera' | 'preset';
-export type HintSource = 'model' | 'template' | 'none';
+export type HintSource = 'model' | 'targeted' | 'none';
 export type RuntimeStatus = 'idle' | 'loading' | 'ready' | 'unavailable';
 export type Role = 'student' | 'teacher' | 'admin';
 
@@ -48,7 +48,7 @@ export interface AttemptMetadata {
   stepIndex: number | null;
   deviceTier: DeviceTier;
   modelId: ModelId;
-  hintSource: HintSource;
+  hintSource: 'model' | 'template' | 'none';
   runtimeStatus: RuntimeStatus;
   durationMs: number;
 }

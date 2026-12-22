@@ -8,7 +8,7 @@ const equation = /^([^=]+)=([^=]+)$/;
 const epsilon = 1e-9;
 const close = (a: number, b: number) => Math.abs(a - b) <= epsilon * Math.max(1, Math.abs(a), Math.abs(b));
 
-function checkedParse(value: string) {
+export function checkedParse(value: string) {
   if (value.length > 900 || !/^[\w\s.+*/^()-]+$/.test(value)) throw new Error('Unsupported expression');
   const node = parse(value);
   let count = 0;
@@ -140,7 +140,7 @@ function difference(a: MathNode, b: MathNode) {
   try { return rationalize(value); } catch { return value; }
 }
 
-function sameExpression(a: MathNode, b: MathNode) {
+export function sameExpression(a: MathNode, b: MathNode) {
   const aDomain = domain(a);
   const bDomain = domain(b);
   if (aDomain.undefinedConstant || bDomain.undefinedConstant || aDomain.key !== bDomain.key) return false;
