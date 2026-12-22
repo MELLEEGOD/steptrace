@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { BookOpen, Camera, FileImage, FunctionSquare, ImageUp, Keyboard, ScanLine, Sigma, SquareFunction, TriangleAlert } from 'lucide-react';
 import { presets } from '../data/presets';
+import type { RuntimeProgress } from '../ai/modelProgress';
 import { Button } from './ui/button';
 import type { InputMode } from '../types/steptrace';
 
@@ -13,7 +14,7 @@ const tabs = [
 const presetIcons = [Sigma, SquareFunction, FunctionSquare, BookOpen, ScanLine];
 
 export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, notice, photo, onMode, onText, onPreset, onPhoto }: {
-  text: string; mode: Mode; presetId: string | null; busy: boolean; ocrLoading: boolean; progress: number;
+  text: string; mode: Mode; presetId: string | null; busy: boolean; ocrLoading: boolean; progress?: RuntimeProgress;
   notice: string; photo: string;
   onMode: (mode: Mode) => void; onText: (text: string) => void; onPreset: (preset: typeof presets[number]) => void;
   onPhoto: (photo: Blob | HTMLVideoElement, source: Extract<InputMode, 'upload' | 'camera'>) => void;
@@ -118,7 +119,10 @@ export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, n
         {cameraError && <p role="alert" className="notice">{cameraError}</p>}
       </div>}
       {photo && <img className="photo-preview" src={photo} alt="Derivation photo kept on this device" />}
-      {ocrLoading && <div className="ocr-status" role="status"><ScanLine size={17} />Reading locally{progress > 0 ? ` · downloading ${progress}%` : '…'}</div>}
+      {ocrLoading && <div className="ocr-status" role="status"><ScanLine size={17} />
+        {progress === 'reading' ? 'Reading photo locally…' :
+          typeof progress === 'number' ? `Loading OCR model · ${progress}%` : 'Preparing local OCR…'}
+      </div>}
       {notice && <p role="status" className="notice"><TriangleAlert size={17} />{notice}</p>}
     </section>
     <section className="panel examples-panel" aria-labelledby="examples-heading">

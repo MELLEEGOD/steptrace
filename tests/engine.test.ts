@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { getHint } from '../src/ai/modelRunner';
+import { trackDownloadProgress } from '../src/ai/modelProgress';
 import { StepDiffView } from '../src/components/StepDiffView';
 import { presets } from '../src/data/presets';
 import { seedAttempts } from '../src/data/seedAttempts';
@@ -11,6 +12,24 @@ import { readScannedSteps, readSteps } from '../src/engine/mathInput';
 import { buildStepHint } from '../src/engine/stepHint';
 import { verifySteps } from '../src/engine/verifier';
 import { aggregateAttempts } from '../src/services/aggregator';
+
+test('model download progress ignores per-file resets and reports increasing whole percentages', () => {
+  const percentages: number[] = [];
+  const track = trackDownloadProgress(value => percentages.push(value));
+  const file = { status: 'progress' as const, name: 'OCR', file: 'first.onnx' };
+  const total = { status: 'progress_total' as const, name: 'OCR', progress: 0, files: {} };
+
+  track({ ...total, loaded: 0, total: 0 });
+  track({ ...file, loaded: 80, total: 100, progress: 80 });
+  track({ ...total, loaded: 80, total: 200 });
+  track({ ...file, file: 'second.onnx', loaded: 12, total: 100, progress: 12 });
+  track({ ...total, loaded: 92, total: 300 });
+  track({ ...total, loaded: 151, total: 300 });
+  track({ ...total, loaded: 152, total: 300 });
+  track({ ...total, loaded: 300, total: 300 });
+
+  assert.deepEqual(percentages, [40, 50, 99]);
+});
 
 test('all canonical presets stop at step two and yield a safe, step-specific hint offline', async () => {
   const evidence = {

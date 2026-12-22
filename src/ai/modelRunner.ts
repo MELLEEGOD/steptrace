@@ -1,8 +1,9 @@
 import type { DeviceTier, Failure, ModelId, RuntimeStatus } from '../types/steptrace';
 import { parseModelHint } from '../engine/antiSpoiler';
 import { buildStepHint } from '../engine/stepHint';
+import type { RuntimeProgress } from './modelProgress';
 
-type Progress = (percentage: number, file?: string) => void;
+type Progress = (update: RuntimeProgress) => void;
 let sequence = 0;
 
 export function workerCall(worker: Worker, request: object, timeout: number, onProgress?: Progress) {
@@ -17,8 +18,8 @@ export function workerCall(worker: Worker, request: object, timeout: number, onP
     const timer = setTimeout(fail, timeout);
     function receive({ data }: MessageEvent) {
       if (data.requestId !== requestId) return;
-      if (typeof data.progress === 'number') {
-        onProgress?.(data.progress, data.file);
+      if (typeof data.progress === 'number' || data.progress === 'reading') {
+        onProgress?.(data.progress);
         return;
       }
       cleanup();
@@ -39,7 +40,7 @@ let worker: Worker | undefined;
 let status: RuntimeStatus = 'idle';
 let activeKey: string | undefined;
 let busy = false;
-let progress = 0;
+let progress: number | undefined;
 const listeners = new Set<() => void>();
 
 function publish() { listeners.forEach(listener => listener()); }
@@ -56,12 +57,13 @@ export const hintRuntime = {
     worker?.terminate();
     activeKey = id + tier;
     status = 'loading';
-    progress = 0;
+    progress = undefined;
     publish();
     try {
       worker = newRuntime();
       await workerCall(worker, { action: 'load', id, tier }, 240000, value => {
-        progress = Math.round(value);
+        if (typeof value !== 'number') return;
+        progress = value;
         publish();
       });
       status = 'ready';

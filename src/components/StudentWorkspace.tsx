@@ -3,6 +3,7 @@ import { Activity, Check, CloudOff, Cpu, Database, FlaskConical, Focus, ShieldCh
 import { getHint, hintRuntime } from '../ai/modelRunner';
 import { resizeImage } from '../ai/imagePreprocess';
 import { readImage } from '../ai/ocrRunner';
+import type { RuntimeProgress } from '../ai/modelProgress';
 import { presets } from '../data/presets';
 import { readSteps } from '../engine/mathInput';
 import { verifySteps } from '../engine/verifier';
@@ -33,7 +34,7 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
   const [hintSource, setHintSource] = useState<HintSource>('none');
   const [checking, setChecking] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [progress, setProgress] = useState<RuntimeProgress>();
   const [notice, setNotice] = useState('');
   const [photo, setPhoto] = useState('');
   const [sync, setSync] = useState<'local' | 'queued' | 'storage-error'>();
@@ -54,7 +55,7 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
   async function photoInput(source: Blob | HTMLVideoElement, sourceMode: 'upload' | 'camera') {
     setOcrLoading(true);
     setNotice('');
-    setProgress(0);
+    setProgress(undefined);
     try {
       const resized = await resizeImage(source, tier);
       setPhoto(URL.createObjectURL(resized));

@@ -1,4 +1,5 @@
 import { models, ocrRepository } from './modelCatalog';
+import { trackDownloadProgress } from './modelProgress';
 import type { DeviceTier, ModelId } from '../types/steptrace';
 
 type Transformers = typeof import('@huggingface/transformers');
@@ -35,9 +36,7 @@ async function precision(tier: DeviceTier) {
 
 self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>) => {
   const send = (payload: object) => self.postMessage({ requestId: data.requestId, ...payload });
-  const progress = (event: { status: string; progress?: number; file?: string }) => {
-    if (event.status === 'progress') send({ progress: event.progress, file: event.file });
-  };
+  const progress = trackDownloadProgress(percentage => send({ progress: percentage }));
   try {
     let text = '';
     if (data.action === 'load') {
@@ -66,7 +65,7 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
     } else {
       const { AutoProcessor, AutoModelForImageTextToText, RawImage, Tensor } = await library();
       if (!vision) {
-        const processor = await AutoProcessor.from_pretrained(ocrRepository, { progress_callback: progress });
+        const processor = await AutoProcessor.from_pretrained(ocrRepository);
         const model = await AutoModelForImageTextToText.from_pretrained(ocrRepository, {
           ...await precision(data.tier),
           // GLM-OCR ships one external weight file per quantized ONNX graph.
@@ -75,6 +74,7 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
         });
         vision = { processor, model };
       }
+      send({ progress: 'reading' });
       const image = await RawImage.fromBlob(data.image);
       const messages = [{ role: 'user' as const, content: [{ type: 'image' as const }, { type: 'text' as const, text: 'Formula Recognition:' }] }];
       const prompt = vision.processor.apply_chat_template(messages, { add_generation_prompt: true, tokenize: false });

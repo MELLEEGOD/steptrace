@@ -13,7 +13,8 @@ export function ModelDrawer({ open, onOpen, tier, choice, model, onChoice }: {
   const [, render] = useReducer(count => count + 1, 0);
   useEffect(() => hintRuntime.subscribe(render), []);
   const state = hintRuntime.state(model, tier);
-  const labels = { idle: 'Templates active', loading: 'Loading model', ready: 'Model ready', unavailable: 'Model unavailable' };
+  const progress = hintRuntime.progress();
+  const labels = { idle: 'Step-specific hints active', loading: 'Loading model', ready: 'Model ready', unavailable: 'Model unavailable' };
   return <Dialog.Root open={open} onOpenChange={onOpen}>
     <Dialog.Portal>
       <Dialog.Overlay className="dialog-overlay" />
@@ -42,7 +43,7 @@ export function ModelDrawer({ open, onOpen, tier, choice, model, onChoice }: {
         <div className="drawer-section">
           <h3>Selected runtime</h3>
           <div className="drawer-info"><strong>{models[model].label}</strong><span role="status">{labels[state]}</span></div>
-          {state === 'loading' && <p className="field-note" role="status">Downloading current file · {hintRuntime.progress()}%</p>}
+          {state === 'loading' && progress !== undefined && <p className="field-note" role="status">Loading model files · {progress}%</p>}
           <Button variant="primary" onClick={() => void hintRuntime.load(model, tier)} disabled={state === 'loading' || state === 'ready'}>
             <Download size={16} />{state === 'unavailable' ? 'Retry local model' : state === 'ready' ? 'Local model loaded' : 'Load local model'}
           </Button>
