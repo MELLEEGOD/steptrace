@@ -1,7 +1,7 @@
 const commands: Record<string, string> = {
   cdot: '*', times: '*', div: '/', pi: 'pi', left: '', right: '',
   sin: 'sin', cos: 'cos', tan: 'tan', arcsin: 'asin', arccos: 'acos', arctan: 'atan',
-  ln: 'log', log: 'log10', exp: 'exp', mid: '|', vert: '|', quad: ' ', qquad: ' ',
+  ln: ' log ', log: ' log10 ', exp: 'exp', mid: '|', vert: '|', quad: ' ', qquad: ' ',
 };
 
 export function mathInput(input: string): string {
@@ -38,7 +38,10 @@ export function mathInput(input: string): string {
     .replace(/[$&]/g, '')
     .replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/[′’]/g, "'")
     .replace(/π/g, 'pi').replace(/\b(?:arcsin|arccos|arctan)\b/g, name => name.replace('arc', 'a'))
-    .replace(/\b(sin|cos|tan|asin|acos|atan|log|log10|exp|sqrt)\s+([a-z]|\d+(?:\.\d+)?)(?![\w.])/g, '$1($2)')
+    .replace(/\bln\b/g, 'log')
+    // A bare logarithm takes a power or monomial, stopping before an adjacent group.
+    .replace(/\b(log10|log)\s+((?:\d*\.?\d+(?:\s*[a-z](?![a-z]))?|[a-z])(?:\s*\^\s*(?:\([^()]+\)|-?(?:\d*\.?\d+|[a-z])))?)(?![\w.])/g, '$1($2)')
+    .replace(/\b(sin|cos|tan|asin|acos|atan|exp|sqrt)\s+([a-z]|\d+(?:\.\d+)?)(?![\w.])/g, '$1($2)')
     .trim();
 }
 

@@ -12,6 +12,7 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
   const [editing, setEditing] = useState<number | null>(null);
   const [draft, setDraft] = useState('');
   const broken = result?.stepIndex;
+  const warnings = new Set(result?.warnings.map(warning => warning.stepIndex));
   const validInput = steps.length >= 2 && steps.length <= 40 && steps.every(step => step.length <= 300);
 
   function startEdit(index: number) {
@@ -34,15 +35,17 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
           const number = index + 1;
           const locked = !!broken && number > broken;
           const failed = number === broken;
-          const valid = !!result && !failed && !locked;
-          const status = valid ? 'valid' : failed ? 'failed' : locked ? 'locked' : 'ready';
+          const warning = warnings.has(number);
+          const valid = !!result && !failed && !locked && !warning;
+          const status = failed ? 'failed' : locked ? 'locked' : warning ? 'warning' : valid ? 'valid' : 'ready';
           return <li key={index} className={`step-row step-${status}`}>
-            <span className="step-node" aria-hidden="true">{valid ? <Check size={16} /> : locked ? <LockKeyhole size={13} /> : failed ? <TriangleAlert size={15} /> : String(number).padStart(2, '0')}</span>
+            <span className="step-node" aria-hidden="true">{valid ? <Check size={16} /> : locked ? <LockKeyhole size={13} /> : failed || warning ? <TriangleAlert size={15} /> : String(number).padStart(2, '0')}</span>
             <div className="step-content">
               <div className="step-meta">
                 <span>STEP {String(number).padStart(2, '0')}</span>
                 {valid && <span className="step-status">{number === 1 ? 'Starting line' : 'Valid transition'}</span>}
                 {failed && <span className="break-chip">First broken transition</span>}
+                {warning && <span className="break-chip">Domain restriction warning</span>}
                 {locked && <span className="step-status">Locked</span>}
               </div>
               {editing === index && !locked ? <form className="inline-edit" onSubmit={event => {
@@ -54,6 +57,7 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
                 <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
               </form> : <KaTeXLine line={line} />}
               {failed && result && <p className="transition">Step {number - 1} <ChevronRight size={13} /> Step {number} <span>·</span> {errorLabels[result.errorType]}</p>}
+              {warning && <p className="transition">Check which values are allowed in this step.</p>}
             </div>
             {!locked && editing !== index && <Button variant="ghost" className="line-edit"
               aria-label={`Edit step ${number}`} title={`Edit step ${number}`} disabled={busy || checking} onClick={() => startEdit(index)}>
@@ -62,10 +66,10 @@ export function StepDiffView({ steps, result, hint, hintSource, checking, busy, 
           </li>;
         })}
       </ol>
-      {result?.errorType === 'valid' && <div className="success-banner" role="status">
+      {result?.errorType === 'valid' && !warnings.size && <div className="success-banner" role="status">
         <Check size={19} /><div><strong>All transitions are valid</strong><p>Every line follows from the previous step.</p></div>
       </div>}
-      {broken && <div className="hint-card" role="status">
+      {(broken || warnings.size > 0) && <div className="hint-card" role="status">
         <span className="hint-icon"><Lightbulb size={19} /></span>
         <div><h3>Socratic hint <span>{hintSource === 'model' ? 'ON-DEVICE MODEL' : hint ? 'RULE TEMPLATE' : 'ON DEVICE'}</span></h3>
           <p>{hint?.hintQuestion ?? 'Preparing a guiding question…'}</p></div>

@@ -123,8 +123,8 @@ svg { flex: 0 0 auto; }
 .step-valid { border-color: #285744; background: #10221f; }
 .step-valid .step-node { color: var(--mint); border-color: #30644f; background: #163b31; }
 .step-valid .step-status { color: var(--mint); }
-.step-failed { border-color: #895e30; background: #241c16; }
-.step-failed .step-node { color: var(--amber); background: #38281a; border-color: #76512c; }
+.step-failed, .step-warning { border-color: #895e30; background: #241c16; }
+.step-failed .step-node, .step-warning .step-node { color: var(--amber); background: #38281a; border-color: #76512c; }
 .step-locked { background: #0d1422; border-style: dashed; }
 .step-locked .math-line, .step-locked .step-node, .step-locked .step-meta { color: var(--quiet); }
 .break-chip { font: 650 .73rem Inter, "Segoe UI", sans-serif; color: #ffd090; letter-spacing: 0; }

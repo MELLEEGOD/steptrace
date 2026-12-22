@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StepDiffView } from '../src/components/StepDiffView';
 import { presets } from '../src/data/presets';
 import { templateHint } from '../src/data/hintTemplates';
 import { seedAttempts } from '../src/data/seedAttempts';
@@ -10,7 +13,8 @@ import { aggregateAttempts } from '../src/services/aggregator';
 
 test('all canonical presets stop at step two and yield a safe question', () => {
   for (const preset of presets) {
-    const result = verifySteps(preset.steps);
+    const verification = verifySteps(preset.steps);
+    const result = preset.id === 'domain_error' ? verification.warnings[0] : verification;
     assert.equal(result.errorType, preset.id);
     assert.equal(result.stepIndex, 2);
     if (result.errorType === 'valid') continue;
@@ -41,11 +45,56 @@ test('corrections advance the failure and unlock downstream steps', () => {
 test('custom operations, LaTeX, and unsupported transitions', () => {
   assert.equal(verifySteps(['4x - 8 = 12', '4x = 4', 'x = 1', 'x + 1 = 2']).stepIndex, 2);
   assert.equal(verifySteps(['x^2 = 4', 'x = 2']).stepIndex, 2);
-  assert.equal(verifySteps(['x / x = 1', '1 = 1']).errorType, 'domain_error');
+  assert.equal(verifySteps(['x / x = 1', '1 = 1']).warnings[0]?.errorType, 'domain_error');
   assert.equal(verifySteps(['x = 2', 'x = random()']).errorType, 'other');
   const steps = readSteps(String.raw`\begin{aligned} \frac{x+4}{4}&=3\\x+4&=12\\x&=8\end{aligned}`);
   assert.equal(steps.length, 3);
   assert.equal(verifySteps(steps).errorType, 'valid');
+});
+
+test('log derivation keeps steps unlocked through the algebra break at step nine', () => {
+  const steps = readSteps(String.raw`2^x = 4x
+\ln 2^x = \ln 4x
+x \ln 2 = \ln 4x
+x \ln 2 = \ln 4 + \ln x
+x \ln 2 - \ln 4 = \ln x
+x \ln 2 - \ln 2^2 = \ln x
+x \ln 2 - 2 \ln 2 = \ln x
+\ln 2(x - 2) = \ln x
+2(x - 2) = x
+2x - 4 = x
+2x - x = 4
+x = 4`);
+  const prefix = verifySteps(steps.slice(0, 8));
+  assert.equal(prefix.stepIndex, null);
+  assert.deepEqual(prefix.warnings, []);
+  assert.deepEqual(verifySteps([steps[0], String.raw`\log 2^{x} = \log 4 x`]).warnings, []);
+
+  const result = verifySteps(steps);
+  assert.equal(result.errorType, 'algebra');
+  assert.equal(result.stepIndex, 9);
+  const html = renderToStaticMarkup(createElement(StepDiffView, {
+    steps, result, hint: null, hintSource: 'none', busy: false, checking: false, onEdit() {}, onDebug() {},
+  }));
+  const statuses = Array.from(html.matchAll(/class="step-row step-(\w+)"/g), match => match[1]);
+  assert.deepEqual(statuses, [...Array(8).fill('valid'), 'failed', ...Array(3).fill('locked')]);
+  assert.equal(verifySteps([...steps.slice(0, 8), '2^(x - 2) = x']).stepIndex, null);
+  assert.equal(verifySteps(['ln(2(x - 2)) = ln x', steps[8]]).stepIndex, null);
+});
+
+test('a log domain warning stays visible while verification continues', () => {
+  const steps = ['x = y', 'ln x = ln y', 'ln x + 1 = ln y + 1', 'ln x = ln y + 2'];
+  const result = verifySteps(steps);
+  assert.deepEqual(result.warnings.map(warning => warning.stepIndex), [2]);
+  assert.equal(result.stepIndex, 4);
+  const html = renderToStaticMarkup(createElement(StepDiffView, {
+    steps, result, hint: null, hintSource: 'none', busy: false, checking: false, onEdit() {}, onDebug() {},
+  }));
+  assert.match(html, /Domain restriction warning/);
+  assert.doesNotMatch(html, /step-locked/);
+  const warningOnly = verifySteps(['ln x = ln y', 'x = y']);
+  assert.equal(warningOnly.stepIndex, null);
+  assert.equal(warningOnly.warnings[0]?.stepIndex, 2);
 });
 
 test('GLM-OCR array formatting yields editable math rows', () => {

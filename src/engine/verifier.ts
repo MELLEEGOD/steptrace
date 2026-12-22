@@ -1,5 +1,5 @@
-import { derivative, isConstantNode, isFunctionNode, isOperatorNode, isSymbolNode, parse, rationalize, simplify, type MathNode } from 'mathjs';
-import type { FailureType, VerificationResult } from '../types/steptrace';
+import { derivative, isConstantNode, isFunctionNode, isOperatorNode, isParenthesisNode, isSymbolNode, parse, rationalize, simplify, type MathNode } from 'mathjs';
+import type { DomainWarning, FailureType, VerificationResult } from '../types/steptrace';
 import { mathInput } from './mathInput';
 
 const functions = new Set(['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'log', 'log10', 'sqrt', 'abs', 'exp']);
@@ -48,12 +48,72 @@ function numberAt(node: MathNode, scope: Record<string, number> = {}): number | 
   }
 }
 
+function unwrap(node: MathNode): MathNode {
+  return isParenthesisNode(node) ? unwrap(node.content) : node;
+}
+
+function positive(node: MathNode): boolean {
+  const part = unwrap(node);
+  const value = numberAt(part);
+  if (value !== undefined) return value > 0;
+  if (isFunctionNode(part) && part.fn.name === 'exp') return true;
+  if (!isOperatorNode(part)) return false;
+  if (part.fn === 'pow') return positive(part.args[0]);
+  return (part.fn === 'multiply' || part.fn === 'divide') && part.args.every(positive);
+}
+
+function positiveFactor(node: MathNode) {
+  const part = unwrap(node);
+  if (!isOperatorNode(part) || part.fn !== 'multiply') return undefined;
+  const [left, right] = part.args;
+  if ((numberAt(left) ?? 0) > 0) return [left, right] as const;
+  if ((numberAt(right) ?? 0) > 0) return [right, left] as const;
+}
+
+function logDomain(node: MathNode): MathNode {
+  const product = positiveFactor(node);
+  return product ? logDomain(product[1]) : unwrap(node);
+}
+
+function logName(node: MathNode) {
+  const part = unwrap(node);
+  return isFunctionNode(part) && ['log', 'log10'].includes(part.fn.name) ? part.fn.name : undefined;
+}
+
+function expandLog(name: string, arg: MathNode): MathNode {
+  const part = unwrap(arg);
+  if (isOperatorNode(part) && part.fn === 'pow' && positive(part.args[0])) {
+    return parse('(' + part.args[1] + ') * (' + expandLog(name, part.args[0]) + ')');
+  }
+  const product = positiveFactor(part);
+  if (product) return parse('(' + expandLog(name, product[0]) + ') + (' + expandLog(name, product[1]) + ')');
+  return parse(name + '(' + part + ')');
+}
+
+function logForm(node: MathNode): MathNode {
+  const part = node.map(logForm);
+  const name = logName(part);
+  const fn = unwrap(part);
+  return name && isFunctionNode(fn) ? expandLog(name, fn.args[0]) : part;
+}
+
+function wrapsBothSides(logged: readonly MathNode[], original: readonly MathNode[], name: string) {
+  return logged.every((node, index) => {
+    const part = unwrap(node);
+    return isFunctionNode(part) && part.fn.name === name && sameExpression(part.args[0], original[index]);
+  });
+}
+
 function domain(node: MathNode) {
   const restrictions = new Set<string>();
   let undefinedConstant = false;
   node.traverse(part => {
     if (isFunctionNode(part) && /^(?:sqrt|asin|acos|tan|log|log10)$/.test(part.fn.name)) {
-      if (symbols(part).size) restrictions.add(simplify(part).toString());
+      const arg = part.args[0];
+      if (logName(part) && positive(arg)) return;
+      if (symbols(part).size) {
+        restrictions.add(logName(part) ? 'positive ' + simplify(logDomain(arg)) : simplify(part).toString());
+      }
       else if (numberAt(part) === undefined) undefinedConstant = true;
     }
     if (isOperatorNode(part) && part.fn === 'divide') {
@@ -64,7 +124,7 @@ function domain(node: MathNode) {
     if (isOperatorNode(part) && part.fn === 'pow') {
       const [base, exponent] = part.args;
       const power = numberAt(exponent);
-      if (power === undefined || !Number.isInteger(power) || power < 0) {
+      if (!positive(base) && (power === undefined || !Number.isInteger(power) || power < 0)) {
         if (symbols(part).size) restrictions.add(simplify(part).toString());
         else if (numberAt(part) === undefined) undefinedConstant = true;
       }
@@ -157,7 +217,7 @@ function compare(previous: string, current: string, earlier: string[]): Decision
 
   const beforeFunction = functionLine.exec(previous);
   const afterFunction = functionLine.exec(current);
-  if (beforeFunction && afterFunction && beforeFunction[1] === afterFunction[1]) {
+  if (beforeFunction && afterFunction && beforeFunction[1] === afterFunction[1] && !functions.has(beforeFunction[1])) {
     const [, , beforePrime, variable, expression] = beforeFunction;
     const [, , afterPrime, argument, answer] = afterFunction;
     if (/^[a-zA-Z]\w*$/.test(variable)) {
@@ -209,12 +269,24 @@ function compare(previous: string, current: string, earlier: string[]): Decision
   if (!previous.includes('=') || !current.includes('=')) return broken('other', 'justify-transition');
   const before = equality(previous);
   const after = equality(current);
-  if ([...before, ...after].some(node => domain(node).undefinedConstant) || domainKey(before) !== domainKey(after)) {
+  if ([...before, ...after].some(node => domain(node).undefinedConstant)) {
     return broken('domain_error', 'function-domain');
   }
-  const left = residual(before);
-  const right = residual(after);
-  if (sameExpression(left, right) || scalarMultiple(left, right)) return null;
+  // One positive side of an equation makes the other side positive as well.
+  // Compare the transformed equation symbolically, including its factored log form.
+  for (const name of ['log', 'log10']) {
+    if (wrapsBothSides(after, before, name)) return before.some(positive) ? null : broken('domain_error', 'function-domain');
+    if (wrapsBothSides(before, after, name)) return after.some(positive) ? null : broken('domain_error', 'function-domain');
+    if (after.some(positive) && before.some(node => node.filter(part => logName(part) === name).length > 0)) {
+      const logged = difference(expandLog(name, after[0]), expandLog(name, after[1]));
+      if (sameExpression(residual([logForm(before[0]), logForm(before[1])]), logged)) return null;
+    }
+  }
+  const left = residual([logForm(before[0]), logForm(before[1])]);
+  const right = residual([logForm(after[0]), logForm(after[1])]);
+  if (sameExpression(left, right) || scalarMultiple(left, right)) {
+    return domainKey(before) === domainKey(after) ? null : broken('domain_error', 'function-domain');
+  }
 
   const beforeValue = numberAt(before[1]);
   const afterValue = numberAt(after[1]);
@@ -229,6 +301,8 @@ function compare(previous: string, current: string, earlier: string[]): Decision
 
 export function verifySteps(steps: string[]): VerificationResult {
   const normalized: string[] = [];
+  const warnings: DomainWarning[] = [];
+  const rhs = steps.at(-1)?.split('=').at(-1)?.trim() ?? '';
   for (let index = 1; index < steps.length; index++) {
     let result: Decision;
     try {
@@ -238,13 +312,18 @@ export function verifySteps(steps: string[]): VerificationResult {
     } catch {
       result = broken('other', 'justify-transition');
     }
-    if (result) {
-      const rhs = steps.at(-1)?.split('=').at(-1)?.trim() ?? '';
+    if (result?.type === 'domain_error') {
+      warnings.push({
+        errorType: result.type, stepIndex: index + 1, conceptTag: result.concept,
+        protectedValues: rhs ? [rhs] : [],
+      });
+    } else if (result) {
       return {
         errorType: result.type, stepIndex: index + 1, conceptTag: result.concept,
         protectedValues: [rhs, result.expected ?? ''].filter(Boolean),
+        warnings,
       };
     }
   }
-  return { errorType: 'valid', stepIndex: null };
+  return { errorType: 'valid', stepIndex: null, warnings };
 }

@@ -15,11 +15,9 @@ export const errorLabels: Record<ErrorType, string> = {
   other: 'Other / unsupported', valid: 'Valid',
 };
 
-export type VerificationResult =
-  | { errorType: 'valid'; stepIndex: null }
-  | { errorType: FailureType; stepIndex: number; conceptTag: string; protectedValues: string[] };
-
-export type Failure = Extract<VerificationResult, { stepIndex: number }>;
+export type Failure = { errorType: FailureType; stepIndex: number; conceptTag: string; protectedValues: string[] };
+export type DomainWarning = Failure & { errorType: 'domain_error' };
+export type VerificationResult = ({ errorType: 'valid'; stepIndex: null } | Failure) & { warnings: DomainWarning[] };
 
 export interface Hint {
   errorType: FailureType;

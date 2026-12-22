@@ -79,14 +79,15 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
     try {
       const verification = verifySteps(steps);
       setResult(verification);
-      const guidance = verification.errorType === 'valid' ? null : await getHint(verification, model, tier);
+      const diagnostic = verification.errorType === 'valid' ? verification.warnings[0] : verification;
+      const guidance = diagnostic ? await getHint(diagnostic, model, tier) : null;
       if (guidance) {
         setHint(guidance.hint);
         setHintSource(guidance.hintSource);
       }
       setSync(profile ? enqueueAttempt(profile, {
         createdAt: Date.now(), inputMode: draft.source, presetId: draft.presetId, stepCount: steps.length,
-        errorType: verification.errorType, stepIndex: verification.stepIndex, deviceTier: tier, modelId: model,
+        errorType: diagnostic?.errorType ?? 'valid', stepIndex: diagnostic?.stepIndex ?? null, deviceTier: tier, modelId: model,
         hintSource: guidance?.hintSource ?? 'none', runtimeStatus: guidance?.runtimeStatus ?? hintRuntime.state(model, tier),
         durationMs: Math.min(60000, Math.round(performance.now() - start)),
       }) : 'local');
