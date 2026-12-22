@@ -13,11 +13,12 @@ const tabs = [
 ] as const;
 const presetIcons = [Sigma, SquareFunction, FunctionSquare, BookOpen, ScanLine];
 
-export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, notice, photo, onMode, onText, onPreset, onPhoto }: {
+export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, notice, photo, onMode, onText, onPreset, onPhoto, onStopReading }: {
   text: string; mode: Mode; presetId: string | null; busy: boolean; ocrLoading: boolean; progress?: RuntimeProgress;
   notice: string; photo: string;
   onMode: (mode: Mode) => void; onText: (text: string) => void; onPreset: (preset: typeof presets[number]) => void;
   onPhoto: (photo: Blob | HTMLVideoElement, source: Extract<InputMode, 'upload' | 'camera'>) => void;
+  onStopReading: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -119,9 +120,13 @@ export function InputPanel({ text, mode, presetId, busy, ocrLoading, progress, n
         {cameraError && <p role="alert" className="notice">{cameraError}</p>}
       </div>}
       {photo && <img className="photo-preview" src={photo} alt="Derivation photo kept on this device" />}
-      {ocrLoading && <div className="ocr-status" role="status"><ScanLine size={17} />
-        {progress === 'reading' ? 'Reading photo locally…' :
-          typeof progress === 'number' ? `Loading OCR model · ${progress}%` : 'Preparing local OCR…'}
+      {ocrLoading && <div className="ocr-status"><ScanLine size={17} />
+        <span role="status">
+          {typeof progress === 'object' ? `Reading photo locally · ${progress.tokens} tokens read` :
+            progress === 'reading' ? 'Starting photo recognition…' :
+            typeof progress === 'number' ? `Loading OCR model · ${progress}%` : 'Preparing local OCR…'}
+        </span>
+        <Button variant="ghost" onClick={onStopReading}>Stop reading</Button>
       </div>}
       {notice && <p role="status" className="notice"><TriangleAlert size={17} />{notice}</p>}
     </section>

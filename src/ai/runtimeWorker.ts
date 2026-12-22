@@ -63,7 +63,7 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
       const [result] = output as { generated_text: string }[];
       text = typeof result?.generated_text === 'string' ? result.generated_text : '';
     } else {
-      const { AutoProcessor, AutoModelForImageTextToText, RawImage, Tensor } = await library();
+      const { AutoProcessor, AutoModelForImageTextToText, BaseStreamer, RawImage, Tensor } = await library();
       if (!vision) {
         const processor = await AutoProcessor.from_pretrained(ocrRepository);
         const model = await AutoModelForImageTextToText.from_pretrained(ocrRepository, {
@@ -79,7 +79,21 @@ self.onmessage = async ({ data }: MessageEvent<Request & { requestId: number }>)
       const messages = [{ role: 'user' as const, content: [{ type: 'image' as const }, { type: 'text' as const, text: 'Formula Recognition:' }] }];
       const prompt = vision.processor.apply_chat_template(messages, { add_generation_prompt: true, tokenize: false });
       const inputs = await vision.processor(prompt, [image]);
-      const output = await vision.model.generate({ ...inputs, do_sample: false, max_new_tokens: 500 });
+      let promptPending = true;
+      let tokens = 0;
+      const streamer = new class extends BaseStreamer {
+        put(batch: bigint[][]) {
+          // The first batch contains the input prompt, before recognition starts.
+          if (promptPending) {
+            promptPending = false;
+            return;
+          }
+          tokens += batch[0].length;
+          send({ progress: { tokens } });
+        }
+        end() {}
+      }();
+      const output = await vision.model.generate({ ...inputs, do_sample: false, max_new_tokens: 500, streamer });
       if (!(output instanceof Tensor)) throw new Error('Unexpected OCR output.');
       text = vision.processor.batch_decode(output.slice(null, [inputs.input_ids.dims.at(-1), null]), {
         skip_special_tokens: true,

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getHint } from '../src/ai/modelRunner';
+import { getHint, workerCall } from '../src/ai/modelRunner';
 import { trackDownloadProgress } from '../src/ai/modelProgress';
+import { InputPanel } from '../src/components/InputPanel';
 import { StepDiffView } from '../src/components/StepDiffView';
 import { presets } from '../src/data/presets';
 import { seedAttempts } from '../src/data/seedAttempts';
@@ -12,6 +13,59 @@ import { readScannedSteps, readSteps } from '../src/engine/mathInput';
 import { buildStepHint } from '../src/engine/stepHint';
 import { verifySteps } from '../src/engine/verifier';
 import { aggregateAttempts } from '../src/services/aggregator';
+
+class TestWorker extends EventTarget {
+  requestId?: number;
+
+  postMessage(request: { requestId: number }) {
+    this.requestId = request.requestId;
+  }
+
+  reply(data: object) {
+    this.dispatchEvent(new MessageEvent('message', { data: { ...data, requestId: this.requestId } }));
+  }
+}
+
+test('photo OCR keeps waiting while output advances and times out when recognition stalls', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const runtime = new TestWorker();
+  const updates: unknown[] = [];
+  const reading = workerCall(runtime as unknown as Worker, { action: 'ocr' }, 100, update => updates.push(update),
+    { readingIdleTimeout: 60 });
+  const timedOut = assert.rejects(reading, { name: 'TimeoutError', message: 'Photo reading stopped making progress.' });
+  t.mock.timers.tick(90);
+  runtime.reply({ progress: 'reading' });
+  t.mock.timers.tick(40);
+  runtime.reply({ progress: { tokens: 1 } });
+  t.mock.timers.tick(40);
+  runtime.reply({ progress: { tokens: 2 } });
+  assert.deepEqual(updates, ['reading', { tokens: 1 }, { tokens: 2 }]);
+  t.mock.timers.tick(60);
+  await timedOut;
+  runtime.reply({ progress: { tokens: 3 } });
+  assert.equal(updates.length, 3);
+});
+
+test('photo OCR can be stopped and ignores later worker messages', async () => {
+  const runtime = new TestWorker();
+  const scan = new AbortController();
+  const updates: unknown[] = [];
+  const reading = workerCall(runtime as unknown as Worker, { action: 'ocr' }, 1000, update => updates.push(update),
+    { signal: scan.signal, readingIdleTimeout: 60 });
+  runtime.reply({ progress: 'reading' });
+  scan.abort();
+  await assert.rejects(reading, { name: 'AbortError' });
+  runtime.reply({ progress: { tokens: 1 } });
+  runtime.reply({ text: 'x = 2' });
+  assert.deepEqual(updates, ['reading']);
+
+  const html = renderToStaticMarkup(createElement(InputPanel, {
+    text: '', mode: 'upload', presetId: null, busy: true, ocrLoading: true, progress: { tokens: 8 }, notice: '',
+    photo: 'blob:sample', onMode() {}, onText() {}, onPreset() {}, onPhoto() {}, onStopReading() {},
+  }));
+  assert.match(html, /Reading photo locally · 8 tokens read/);
+  assert.match(html, /<button[^>]+>Stop reading<\/button>/);
+});
 
 test('model download progress ignores per-file resets and reports increasing whole percentages', () => {
   const percentages: number[] = [];

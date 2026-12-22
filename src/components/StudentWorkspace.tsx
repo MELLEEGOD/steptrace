@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Check, CloudOff, Cpu, Database, FlaskConical, Focus, ShieldCheck } from 'lucide-react';
 import { getHint, hintRuntime } from '../ai/modelRunner';
 import { resizeImage } from '../ai/imagePreprocess';
@@ -35,6 +35,7 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
   const [checking, setChecking] = useState(false);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [progress, setProgress] = useState<RuntimeProgress>();
+  const activeScan = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState('');
   const [photo, setPhoto] = useState('');
   const [sync, setSync] = useState<'local' | 'queued' | 'storage-error'>();
@@ -44,6 +45,7 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
     try { localStorage.setItem(draftKey, JSON.stringify(draft)); } catch { /* Editing still works in memory. */ }
   }, [draft]);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo); }, [photo]);
+  useEffect(() => () => activeScan.current?.abort(), []);
 
   function update(next: Draft) {
     setDraft(next);
@@ -53,20 +55,32 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
   }
 
   async function photoInput(source: Blob | HTMLVideoElement, sourceMode: 'upload' | 'camera') {
+    if (activeScan.current) return;
+    const scan = new AbortController();
+    activeScan.current = scan;
     setOcrLoading(true);
     setNotice('');
     setProgress(undefined);
     try {
       const resized = await resizeImage(source, tier);
+      scan.signal.throwIfAborted();
       setPhoto(URL.createObjectURL(resized));
-      const next = await readImage(resized, tier, setProgress);
+      const next = await readImage(resized, tier, setProgress, scan.signal);
+      scan.signal.throwIfAborted();
       update({ text: next.join('\n'), source: sourceMode, presetId: null });
       setMode('typed');
       setNotice('Review the scanned steps and correct any transcription errors.');
     } catch (error) {
-      console.warn('StepTrace local OCR:', error);
-      setNotice('Local OCR is unavailable. Use the photo as a reference and enter the steps manually.');
+      if (!scan.signal.aborted) console.warn('StepTrace local OCR:', error);
+      setMode('typed');
+      if (scan.signal.aborted) setNotice('Photo reading stopped. You can type your steps here.');
+      else if (error instanceof DOMException && error.name === 'TimeoutError') {
+        setNotice('Local OCR stopped responding. You can type your steps using the photo as a reference.');
+      } else {
+        setNotice('Local OCR could not read the photo. You can type your steps using it as a reference.');
+      }
     } finally {
+      activeScan.current = null;
       setOcrLoading(false);
     }
   }
@@ -120,7 +134,8 @@ export function StudentWorkspace({ tier, model, profile, pending, online }: {
           setPhoto('');
           update({ text: preset.steps.join('\n'), presetId: preset.id, source: 'preset' });
         }}
-        onPhoto={(source, sourceMode) => void photoInput(source, sourceMode)} />
+        onPhoto={(source, sourceMode) => void photoInput(source, sourceMode)}
+        onStopReading={() => activeScan.current?.abort()} />
       <StepDiffView key={draft.text} steps={steps} result={result} hint={hint} hintSource={hintSource} checking={checking} busy={ocrLoading}
         onEdit={(index, value) => update({ ...draft, text: steps.map((step, i) => i === index ? value : step).join('\n') })}
         onDebug={() => void debug()} />

@@ -5,16 +5,20 @@ import type { RuntimeProgress } from './modelProgress';
 
 let worker: Worker | undefined;
 
-export async function readImage(image: Blob, tier: DeviceTier, progress: (value: RuntimeProgress) => void) {
-  worker ??= newRuntime();
+export async function readImage(image: Blob, tier: DeviceTier, progress: (value: RuntimeProgress) => void, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const runtime = worker ??= newRuntime();
+  let text: string;
   try {
-    const text = await workerCall(worker, { action: 'ocr', image, tier }, 240000, progress);
-    const steps = readScannedSteps(text);
-    if (!steps.length) throw new Error('No readable math steps.');
-    return steps;
+    text = await workerCall(runtime, { action: 'ocr', image, tier }, 240000, progress, {
+      signal, readingIdleTimeout: 60000,
+    });
   } catch (error) {
-    worker.terminate();
-    worker = undefined;
+    runtime.terminate();
+    if (worker === runtime) worker = undefined;
     throw error;
   }
+  const steps = readScannedSteps(text);
+  if (!steps.length) throw new Error('No readable math steps.');
+  return steps;
 }

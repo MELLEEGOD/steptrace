@@ -1,6 +1,6 @@
 import type { ProgressInfo } from '@huggingface/transformers';
 
-export type RuntimeProgress = number | 'reading';
+export type RuntimeProgress = number | 'reading' | { tokens: number };
 
 export function trackDownloadProgress(report: (percentage: number) => void) {
   let displayed = -1;

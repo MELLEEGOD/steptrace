@@ -106,6 +106,7 @@ svg { flex: 0 0 auto; }
 .photo-preview { margin-top: .8rem; }
 .ocr-status, .notice { display: flex; gap: .48rem; align-items: flex-start; margin-top: .8rem; padding: .7rem .75rem; border: 1px solid #684d2c; border-radius: .5rem; color: #ffd397; background: #281e17; font-size: .875rem; line-height: 1.45; }
 .ocr-status { color: var(--mint); border-color: #285744; background: #102520; }
+.ocr-status button { margin-inline-start: auto; flex-shrink: 0; }
 
 .trace-heading, .roster-heading { display: flex; justify-content: space-between; align-items: center; gap: .9rem; padding: 18px 20px; border-bottom: 1px solid var(--border); }
 .count-chip { display: inline-flex; align-items: center; gap: .36rem; padding: .25rem .53rem; border: 1px solid #2c3d54; border-radius: 999px; background: #132034; color: #bac9dc; white-space: nowrap; font-size: .75rem; font-weight: 600; }

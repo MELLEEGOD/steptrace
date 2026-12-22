@@ -6,29 +6,43 @@ import type { RuntimeProgress } from './modelProgress';
 type Progress = (update: RuntimeProgress) => void;
 let sequence = 0;
 
-export function workerCall(worker: Worker, request: object, timeout: number, onProgress?: Progress) {
+export function workerCall(worker: Worker, request: object, timeout: number, onProgress?: Progress,
+  { signal, readingIdleTimeout }: { signal?: AbortSignal; readingIdleTimeout?: number } = {}) {
   return new Promise<string>((resolve, reject) => {
+    signal?.throwIfAborted();
     const requestId = ++sequence;
+    let timer: ReturnType<typeof setTimeout>;
     const cleanup = () => {
       clearTimeout(timer);
       worker.removeEventListener('message', receive);
       worker.removeEventListener('error', fail);
+      signal?.removeEventListener('abort', abort);
     };
-    const fail = () => { cleanup(); reject(new Error('Local model unavailable.')); };
-    const timer = setTimeout(fail, timeout);
+    const rejectCall = (reason: unknown) => { cleanup(); reject(reason); };
+    const fail = () => rejectCall(new Error('Local model unavailable.'));
+    const abort = () => rejectCall(signal?.reason);
+    function startTimer(ms: number, message: string) {
+      clearTimeout(timer);
+      timer = setTimeout(() => rejectCall(new DOMException(message, 'TimeoutError')), ms);
+    }
     function receive({ data }: MessageEvent) {
       if (data.requestId !== requestId) return;
-      if (typeof data.progress === 'number' || data.progress === 'reading') {
-        onProgress?.(data.progress);
+      const progress = data.progress;
+      const reading = progress === 'reading' || typeof progress?.tokens === 'number';
+      if (typeof progress === 'number' || reading) {
+        if (reading && readingIdleTimeout !== undefined) startTimer(readingIdleTimeout, 'Photo reading stopped making progress.');
+        onProgress?.(progress);
         return;
       }
       cleanup();
       if (data.error) reject(new Error(data.error));
       else resolve(data.text ?? '');
     }
+    startTimer(timeout, 'Local model took too long to respond.');
     worker.addEventListener('message', receive);
     worker.addEventListener('error', fail);
-    worker.postMessage({ ...request, requestId });
+    signal?.addEventListener('abort', abort, { once: true });
+    try { worker.postMessage({ ...request, requestId }); } catch (error) { rejectCall(error); }
   });
 }
 
